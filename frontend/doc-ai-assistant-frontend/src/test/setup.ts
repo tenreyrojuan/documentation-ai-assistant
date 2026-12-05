@@ -1,0 +1,5 @@
+import "@testing-library/jest-dom/vitest";
+
+Element.prototype.scrollIntoView = () => {
+  // jsdom does not implement scrollIntoView natively.
+};

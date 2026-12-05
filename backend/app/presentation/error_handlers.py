@@ -1,0 +1,79 @@
+import logging
+
+from fastapi import FastAPI, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.domain.exceptions import (
+    AiProviderError,
+    ChatSessionNotFoundError,
+    DocumentNotFoundError,
+    DomainError,
+    DuplicateDocumentError,
+    EmailAlreadyRegisteredError,
+    EmptyDocumentTextError,
+    FileTooLargeError,
+    InvalidCredentialsError,
+    InvalidPdfError,
+    UnauthorizedError,
+)
+from app.presentation.api.v1.schemas.common import ApiErrorResponse
+
+logger = logging.getLogger(__name__)
+
+DOMAIN_STATUS_MAP: dict[type[DomainError], int] = {
+    InvalidPdfError: status.HTTP_400_BAD_REQUEST,
+    EmptyDocumentTextError: status.HTTP_400_BAD_REQUEST,
+    InvalidCredentialsError: status.HTTP_401_UNAUTHORIZED,
+    UnauthorizedError: status.HTTP_401_UNAUTHORIZED,
+    DocumentNotFoundError: status.HTTP_404_NOT_FOUND,
+    ChatSessionNotFoundError: status.HTTP_404_NOT_FOUND,
+    DuplicateDocumentError: status.HTTP_409_CONFLICT,
+    EmailAlreadyRegisteredError: status.HTTP_409_CONFLICT,
+    FileTooLargeError: status.HTTP_413_CONTENT_TOO_LARGE,
+    AiProviderError: status.HTTP_502_BAD_GATEWAY,
+}
+
+
+def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(DomainError)
+    async def handle_domain_error(_request: Request, exc: DomainError) -> JSONResponse:
+        http_status = DOMAIN_STATUS_MAP.get(type(exc), status.HTTP_400_BAD_REQUEST)
+        payload = ApiErrorResponse(code=exc.code, detail=exc.detail)
+        return JSONResponse(status_code=http_status, content=payload.model_dump())
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation_error(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        first_error = exc.errors()[0] if exc.errors() else {"msg": "Invalid request payload"}
+        detail = str(first_error.get("msg", "Invalid request payload"))
+        payload = ApiErrorResponse(code="VALIDATION_ERROR", detail=detail)
+        return JSONResponse(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            content=payload.model_dump(),
+        )
+
+    @app.exception_handler(HTTPException)
+    async def handle_http_exception(_request: Request, exc: HTTPException) -> JSONResponse:
+        payload = ApiErrorResponse(code="HTTP_ERROR", detail=str(exc.detail))
+        return JSONResponse(status_code=exc.status_code, content=payload.model_dump())
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception(
+            "Unhandled server exception",
+            extra={
+                "path": request.url.path,
+                "method": request.method,
+                "error_type": type(exc).__name__,
+            },
+        )
+        payload = ApiErrorResponse(
+            code="INTERNAL_ERROR",
+            detail="An unexpected internal error occurred.",
+        )
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content=payload.model_dump(),
+        )
