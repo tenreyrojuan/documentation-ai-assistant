@@ -251,6 +251,7 @@ def get_background_ingestion_runner(
                 repository=bg_repository,
                 embedding_batch_size=settings.embedding_batch_size,
                 expected_dimensions=settings.embedding_dimensions,
+                embedding_batch_delay_seconds=settings.embedding_batch_delay_seconds,
             )
             use_case = RunIngestionPipelineUseCase(
                 repository=bg_repository,

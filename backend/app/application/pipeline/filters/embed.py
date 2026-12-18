@@ -1,3 +1,5 @@
+import asyncio
+from collections.abc import Awaitable, Callable
 from uuid import uuid4
 
 from app.application.pipeline.base import IngestionPayload
@@ -14,16 +16,23 @@ class EmbeddingFilter:
         embedding_provider: EmbeddingProvider,
         batch_size: int = 32,
         expected_dimensions: int = 768,
+        batch_delay_seconds: float = 0.0,
+        sleep_fn: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._embedding_provider = embedding_provider
         self._batch_size = batch_size
         self._expected_dimensions = expected_dimensions
+        self._batch_delay_seconds = batch_delay_seconds
+        self._sleep = sleep_fn
 
     async def process(self, payload: IngestionPayload) -> IngestionPayload:
         persisted_chunks: list[DocumentChunk] = []
         total = len(payload.chunks)
 
         for offset in range(0, total, self._batch_size):
+            if offset > 0 and self._batch_delay_seconds > 0:
+                await self._sleep(self._batch_delay_seconds)
+
             batch = payload.chunks[offset : offset + self._batch_size]
             texts = [item.content for item in batch]
             vectors = await self._embedding_provider.embed_texts(texts)

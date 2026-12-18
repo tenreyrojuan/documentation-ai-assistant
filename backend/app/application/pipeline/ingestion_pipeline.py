@@ -20,6 +20,7 @@ def build_ingestion_pipeline(
     repository: DocumentRepository,
     embedding_batch_size: int = 32,
     expected_dimensions: int = 768,
+    embedding_batch_delay_seconds: float = 0.0,
 ) -> IngestionPipeline:
     return IngestionPipeline(
         filters=[
@@ -31,6 +32,7 @@ def build_ingestion_pipeline(
                 embedding_provider=embedding_provider,
                 batch_size=embedding_batch_size,
                 expected_dimensions=expected_dimensions,
+                batch_delay_seconds=embedding_batch_delay_seconds,
             ),
             PersistenceFilter(repository=repository),
         ]

@@ -1,3 +1,6 @@
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -6,11 +9,140 @@ from app.domain.exceptions import AiProviderError
 from app.domain.ports.documents import EmbeddingProvider
 from app.infrastructure.config.settings import Settings
 
+logger = logging.getLogger(__name__)
+
 _GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+_MAX_PROVIDER_ERROR_CHARS = 240
+
+SleepCallable = Callable[[float], Awaitable[None]]
+
+
+def _extract_provider_error_summary(response: httpx.Response) -> str | None:
+    try:
+        body: Any = response.json()
+    except ValueError:
+        text = response.text.strip()
+        return text[:_MAX_PROVIDER_ERROR_CHARS] if text else None
+
+    if not isinstance(body, dict):
+        return None
+    error_obj = body.get("error")
+    if not isinstance(error_obj, dict):
+        return None
+
+    status_label = error_obj.get("status") or error_obj.get("type")
+    message = error_obj.get("message")
+    parts: list[str] = []
+    if isinstance(status_label, str) and status_label:
+        parts.append(status_label)
+    if isinstance(message, str) and message:
+        parts.append(message)
+    if not parts:
+        return None
+    return ": ".join(parts)[:_MAX_PROVIDER_ERROR_CHARS]
+
+
+def _parse_retry_after_seconds(response: httpx.Response) -> float | None:
+    raw = response.headers.get("Retry-After")
+    if not raw:
+        return None
+    try:
+        parsed = float(raw)
+    except ValueError:
+        return None
+    return parsed if parsed > 0 else None
+
+
+async def _post_json_with_retry(
+    *,
+    provider_name: str,
+    operation: str,
+    url: str,
+    headers: dict[str, str],
+    json_payload: dict[str, Any],
+    timeout_seconds: float,
+    max_retries: int,
+    retry_base_seconds: float,
+    retry_max_seconds: float,
+    sleep_fn: SleepCallable = asyncio.sleep,
+) -> httpx.Response:
+    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+        for attempt in range(max_retries + 1):
+            try:
+                response = await client.post(url, headers=headers, json=json_payload)
+            except httpx.HTTPError as exc:
+                if attempt < max_retries:
+                    wait_seconds = min(retry_base_seconds * (2**attempt), retry_max_seconds)
+                    logger.warning(
+                        "Embedding provider network error; retrying",
+                        extra={
+                            "provider": provider_name,
+                            "operation": operation,
+                            "attempt": attempt + 1,
+                            "max_retries": max_retries,
+                            "wait_seconds": wait_seconds,
+                            "error_type": type(exc).__name__,
+                        },
+                    )
+                    await sleep_fn(wait_seconds)
+                    continue
+                logger.error(
+                    "Embedding provider unreachable after retries",
+                    extra={
+                        "provider": provider_name,
+                        "operation": operation,
+                        "attempts": attempt + 1,
+                        "error_type": type(exc).__name__,
+                    },
+                )
+                raise AiProviderError(
+                    f"Failed to reach {provider_name} embedding service."
+                ) from exc
+
+            if response.status_code < 400:
+                return response
+
+            summary = _extract_provider_error_summary(response)
+            if response.status_code in _RETRYABLE_STATUS_CODES and attempt < max_retries:
+                retry_after = _parse_retry_after_seconds(response)
+                backoff = min(retry_base_seconds * (2**attempt), retry_max_seconds)
+                wait_seconds = min(retry_after, retry_max_seconds) if retry_after else backoff
+                logger.warning(
+                    "Embedding provider transient or rate-limit response; retrying",
+                    extra={
+                        "provider": provider_name,
+                        "operation": operation,
+                        "status_code": response.status_code,
+                        "attempt": attempt + 1,
+                        "max_retries": max_retries,
+                        "wait_seconds": wait_seconds,
+                        "provider_error": summary or "no error body",
+                    },
+                )
+                await sleep_fn(wait_seconds)
+                continue
+
+            logger.error(
+                "Embedding provider request failed",
+                extra={
+                    "provider": provider_name,
+                    "operation": operation,
+                    "status_code": response.status_code,
+                    "attempts": attempt + 1,
+                    "provider_error": summary or "no error body",
+                },
+            )
+            detail = f"{provider_name} {operation} failed with HTTP {response.status_code}."
+            if summary:
+                detail = f"{detail} {summary}"
+            raise AiProviderError(detail)
+
+    raise AiProviderError(f"{provider_name} {operation} exhausted retry attempts.")
 
 
 class GeminiEmbeddingProvider:
-    """Google Gemini REST adapter for text embeddings."""
+    """Google Gemini REST adapter for text embeddings with rate-limit retry."""
 
     def __init__(
         self,
@@ -18,11 +150,19 @@ class GeminiEmbeddingProvider:
         model: str = "gemini-embedding-001",
         dimensions: int = 768,
         timeout_seconds: float = 60.0,
+        max_retries: int = 5,
+        retry_base_seconds: float = 2.0,
+        retry_max_seconds: float = 60.0,
+        sleep_fn: SleepCallable = asyncio.sleep,
     ) -> None:
         self._api_key = api_key
         self._model = model if model.startswith("models/") else f"models/{model}"
         self._dimensions = dimensions
         self._timeout = timeout_seconds
+        self._max_retries = max_retries
+        self._retry_base_seconds = retry_base_seconds
+        self._retry_max_seconds = retry_max_seconds
+        self._sleep = sleep_fn
 
     def _ensure_api_key(self) -> None:
         if not self._api_key:
@@ -44,20 +184,18 @@ class GeminiEmbeddingProvider:
             for text in texts
         ]
 
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(
-                    url,
-                    headers={"x-goog-api-key": self._api_key},
-                    json={"requests": requests_payload},
-                )
-        except httpx.HTTPError as exc:
-            raise AiProviderError("Failed to reach Gemini embedding service.") from exc
-
-        if response.status_code >= 400:
-            raise AiProviderError(
-                f"Gemini embedding request failed with HTTP {response.status_code}."
-            )
+        response = await _post_json_with_retry(
+            provider_name="Gemini",
+            operation="embedding request",
+            url=url,
+            headers={"x-goog-api-key": self._api_key},
+            json_payload={"requests": requests_payload},
+            timeout_seconds=self._timeout,
+            max_retries=self._max_retries,
+            retry_base_seconds=self._retry_base_seconds,
+            retry_max_seconds=self._retry_max_seconds,
+            sleep_fn=self._sleep,
+        )
 
         data: dict[str, Any] = response.json()
         raw_embeddings = data.get("embeddings")
@@ -82,20 +220,18 @@ class GeminiEmbeddingProvider:
             "outputDimensionality": self._dimensions,
         }
 
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(
-                    url,
-                    headers={"x-goog-api-key": self._api_key},
-                    json=payload,
-                )
-        except httpx.HTTPError as exc:
-            raise AiProviderError("Failed to reach Gemini embedding service.") from exc
-
-        if response.status_code >= 400:
-            raise AiProviderError(
-                f"Gemini query embedding failed with HTTP {response.status_code}."
-            )
+        response = await _post_json_with_retry(
+            provider_name="Gemini",
+            operation="query embedding",
+            url=url,
+            headers={"x-goog-api-key": self._api_key},
+            json_payload=payload,
+            timeout_seconds=self._timeout,
+            max_retries=self._max_retries,
+            retry_base_seconds=self._retry_base_seconds,
+            retry_max_seconds=self._retry_max_seconds,
+            sleep_fn=self._sleep,
+        )
 
         data: dict[str, Any] = response.json()
         embedding_obj = data.get("embedding")
@@ -106,7 +242,7 @@ class GeminiEmbeddingProvider:
 
 
 class OpenAiEmbeddingProvider:
-    """OpenAI / OpenAI-compatible REST adapter for text embeddings."""
+    """OpenAI / OpenAI-compatible REST adapter for text embeddings with rate-limit retry."""
 
     def __init__(
         self,
@@ -115,12 +251,20 @@ class OpenAiEmbeddingProvider:
         model: str = "text-embedding-3-small",
         dimensions: int = 768,
         timeout_seconds: float = 60.0,
+        max_retries: int = 5,
+        retry_base_seconds: float = 2.0,
+        retry_max_seconds: float = 60.0,
+        sleep_fn: SleepCallable = asyncio.sleep,
     ) -> None:
         self._api_key = api_key
         self._base_url = base_url.removesuffix("/")
         self._model = model
         self._dimensions = dimensions
         self._timeout = timeout_seconds
+        self._max_retries = max_retries
+        self._retry_base_seconds = retry_base_seconds
+        self._retry_max_seconds = retry_max_seconds
+        self._sleep = sleep_fn
 
     def _ensure_api_key(self) -> None:
         if not self._api_key:
@@ -138,20 +282,18 @@ class OpenAiEmbeddingProvider:
             "dimensions": self._dimensions,
         }
 
-        try:
-            async with httpx.AsyncClient(timeout=self._timeout) as client:
-                response = await client.post(
-                    url,
-                    headers={"Authorization": f"Bearer {self._api_key}"},
-                    json=payload,
-                )
-        except httpx.HTTPError as exc:
-            raise AiProviderError("Failed to reach OpenAI embedding service.") from exc
-
-        if response.status_code >= 400:
-            raise AiProviderError(
-                f"OpenAI embedding request failed with HTTP {response.status_code}."
-            )
+        response = await _post_json_with_retry(
+            provider_name="OpenAI",
+            operation="embedding request",
+            url=url,
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            json_payload=payload,
+            timeout_seconds=self._timeout,
+            max_retries=self._max_retries,
+            retry_base_seconds=self._retry_base_seconds,
+            retry_max_seconds=self._retry_max_seconds,
+            sleep_fn=self._sleep,
+        )
 
         data: dict[str, Any] = response.json()
         raw_items = data.get("data")
@@ -184,9 +326,15 @@ def create_embedding_provider(settings: Settings) -> EmbeddingProvider:
             base_url=settings.openai_base_url,
             model=settings.openai_embedding_model,
             dimensions=settings.embedding_dimensions,
+            max_retries=settings.embedding_max_retries,
+            retry_base_seconds=settings.embedding_retry_base_seconds,
+            retry_max_seconds=settings.embedding_retry_max_seconds,
         )
     return GeminiEmbeddingProvider(
         api_key=settings.gemini_api_key,
         model=settings.gemini_embedding_model,
         dimensions=settings.embedding_dimensions,
+        max_retries=settings.embedding_max_retries,
+        retry_base_seconds=settings.embedding_retry_base_seconds,
+        retry_max_seconds=settings.embedding_retry_max_seconds,
     )
