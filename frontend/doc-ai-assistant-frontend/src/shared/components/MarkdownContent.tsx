@@ -176,11 +176,18 @@ export function MarkdownContent<T extends MarkdownCitationRef>({
       <blockquote>{withCitations(children)}</blockquote>
     ),
     td: ({ children }) => <td>{withCitations(children)}</td>,
-    a: ({ href, children }) => (
-      <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
-      </a>
-    ),
+    a: ({ href, children }) => {
+      const isSafeUrl =
+        typeof href === "string" && /^(https?:\/\/|mailto:)/i.test(href);
+      if (!isSafeUrl) {
+        return <span>{children}</span>;
+      }
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer">
+          {children}
+        </a>
+      );
+    },
     table: ({ children }) => (
       <div className="border-border bg-surface my-3.5 overflow-x-auto rounded-xl border">
         <table>{children}</table>
