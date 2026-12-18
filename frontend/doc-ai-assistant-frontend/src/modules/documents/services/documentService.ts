@@ -39,6 +39,7 @@ export const documentService: DocumentServicePort = {
       formData,
       {
         signal: options?.signal,
+        timeout: 180_000,
         headers: { "Content-Type": "multipart/form-data" },
         onUploadProgress: (progressEvent) => {
           if (progressEvent.total && options?.onProgress) {
