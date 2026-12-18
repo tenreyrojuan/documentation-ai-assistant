@@ -37,17 +37,36 @@ DOMAIN_STATUS_MAP: dict[type[DomainError], int] = {
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
-    async def handle_domain_error(_request: Request, exc: DomainError) -> JSONResponse:
+    async def handle_domain_error(request: Request, exc: DomainError) -> JSONResponse:
         http_status = DOMAIN_STATUS_MAP.get(type(exc), status.HTTP_400_BAD_REQUEST)
+        logger.warning(
+            "Domain error handled",
+            extra={
+                "code": exc.code,
+                "detail": exc.detail,
+                "status_code": http_status,
+                "method": request.method,
+                "path": request.url.path,
+            },
+        )
         payload = ApiErrorResponse(code=exc.code, detail=exc.detail)
         return JSONResponse(status_code=http_status, content=payload.model_dump())
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(
-        _request: Request, exc: RequestValidationError
+        request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         first_error = exc.errors()[0] if exc.errors() else {"msg": "Invalid request payload"}
         detail = str(first_error.get("msg", "Invalid request payload"))
+        logger.warning(
+            "Request validation error",
+            extra={
+                "code": "VALIDATION_ERROR",
+                "detail": detail,
+                "method": request.method,
+                "path": request.url.path,
+            },
+        )
         payload = ApiErrorResponse(code="VALIDATION_ERROR", detail=detail)
         return JSONResponse(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -55,7 +74,17 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(HTTPException)
-    async def handle_http_exception(_request: Request, exc: HTTPException) -> JSONResponse:
+    async def handle_http_exception(request: Request, exc: HTTPException) -> JSONResponse:
+        logger.warning(
+            "HTTP exception handled",
+            extra={
+                "code": "HTTP_ERROR",
+                "detail": str(exc.detail),
+                "status_code": exc.status_code,
+                "method": request.method,
+                "path": request.url.path,
+            },
+        )
         payload = ApiErrorResponse(code="HTTP_ERROR", detail=str(exc.detail))
         return JSONResponse(status_code=exc.status_code, content=payload.model_dump())
 

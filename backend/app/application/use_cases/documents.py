@@ -139,17 +139,35 @@ class RunIngestionPipelineUseCase:
                 filename=filename,
                 file_path=temp_file_path,
             )
-            await self._pipeline.run(payload)
+            result = await self._pipeline.run(payload)
+            logger.info(
+                "Document ingestion completed",
+                extra={
+                    "document_id": str(document_id),
+                    "document_filename": filename,
+                    "page_count": result.total_pages,
+                    "chunk_count": len(result.persisted_chunks),
+                },
+            )
         except DomainError as exc:
             logger.warning(
                 "Document ingestion failed with domain error",
-                extra={"document_id": str(document_id), "code": exc.code, "detail": exc.detail},
+                extra={
+                    "document_id": str(document_id),
+                    "document_filename": filename,
+                    "code": exc.code,
+                    "detail": exc.detail,
+                },
             )
             await self._repository.mark_failed(document_id, exc.detail)
         except Exception as exc:
             logger.exception(
                 "Unexpected failure during document ingestion",
-                extra={"document_id": str(document_id), "error_type": type(exc).__name__},
+                extra={
+                    "document_id": str(document_id),
+                    "document_filename": filename,
+                    "error_type": type(exc).__name__,
+                },
             )
             await self._repository.mark_failed(
                 document_id,
