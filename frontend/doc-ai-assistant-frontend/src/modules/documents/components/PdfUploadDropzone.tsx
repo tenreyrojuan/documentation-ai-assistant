@@ -80,7 +80,7 @@ export function PdfUploadDropzone({
           <span>{isUploading ? progressLabel : "Agregar fuente PDF"}</span>
         </span>
         <span className="text-ink-muted text-xs">
-          Arrastrá o elegí un archivo PDF (máximo 20 MB)
+          Arrastrá o elegí un archivo PDF (máximo 4.5 MB)
         </span>
       </button>
 

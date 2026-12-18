@@ -18,7 +18,7 @@ import {
   type DocumentsContextValue,
 } from "./documentsContextDef";
 
-const MAX_PDF_BYTES = 20 * 1024 * 1024;
+const MAX_PDF_BYTES = 4_500_000;
 const POLL_INTERVAL_MS = 2000;
 
 export interface DocumentsProviderProps {
@@ -164,7 +164,7 @@ export function DocumentsProvider({
       }
       if (file.size > MAX_PDF_BYTES) {
         setUploadError(
-          "El archivo supera el límite máximo de 20 MB. Reducí su tamaño e intentá nuevamente."
+          "El archivo supera el límite máximo de 4.5 MB. Reducí su tamaño e intentá nuevamente."
         );
         return;
       }

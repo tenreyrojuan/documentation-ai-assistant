@@ -242,7 +242,7 @@ export function SourcesSidebar({
         ) : documents.length === 0 ? (
           <EmptyStateCard
             title="Sin documentos cargados"
-            description="Subí uno o más archivos PDF (hasta 20 MB) para consultarlos y verificar cada respuesta con sus citas."
+            description="Subí uno o más archivos PDF (hasta 4.5 MB) para consultarlos y verificar cada respuesta con sus citas."
           />
         ) : filteredDocuments.length === 0 ? (
           <div className="border-border bg-surface-subtle rounded-xl border border-dashed p-5 text-center">

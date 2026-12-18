@@ -10,7 +10,13 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
   INVALID_PDF_FILE:
     "El archivo seleccionado no es un PDF válido. Elegí otro documento con extensión .pdf.",
   FILE_TOO_LARGE:
-    "El archivo supera el tamaño máximo permitido de 20 MB. Reducí su peso e intentá nuevamente.",
+    "El archivo supera el tamaño máximo permitido de 4.5 MB. Reducí su peso e intentá nuevamente.",
+  DOCUMENT_LIMIT_REACHED:
+    "Alcanzaste el límite de documentos permitidos en tu biblioteca. Eliminá alguno antes de subir otro.",
+  RATE_LIMIT_EXCEEDED:
+    "Realizaste demasiadas solicitudes seguidas. Esperá unos segundos e intentá nuevamente.",
+  INVALID_INVITE_CODE:
+    "El código de invitación no es válido o es obligatorio para crear una cuenta.",
   DOCUMENT_ALREADY_EXISTS: "Este documento ya está cargado en tu biblioteca.",
   DOCUMENT_NOT_FOUND:
     "El documento ya no existe o fue eliminado de tu biblioteca.",
@@ -104,7 +110,7 @@ export function sanitizeDocumentFailureMessage(
   if (/empty|no text|vacío|sin texto/i.test(rawMessage)) {
     return ERROR_CODE_MESSAGES.EMPTY_DOCUMENT_TEXT;
   }
-  if (/size|large|20\s*mb|tamaño/i.test(rawMessage)) {
+  if (/size|large|4\.5\s*mb|20\s*mb|tamaño/i.test(rawMessage)) {
     return ERROR_CODE_MESSAGES.FILE_TOO_LARGE;
   }
   if (/pdf|corrupt|invalid|dañado/i.test(rawMessage)) {
