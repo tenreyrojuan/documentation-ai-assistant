@@ -13,7 +13,12 @@ COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
 
-RUN mkdir -p /tmp/doc_ai_uploads
+RUN groupadd --system appuser && \
+    useradd --system --gid appuser --no-create-home appuser && \
+    mkdir -p /tmp/doc_ai_uploads && \
+    chown -R appuser:appuser /app /tmp/doc_ai_uploads
+
+USER appuser
 
 EXPOSE 8000
 
