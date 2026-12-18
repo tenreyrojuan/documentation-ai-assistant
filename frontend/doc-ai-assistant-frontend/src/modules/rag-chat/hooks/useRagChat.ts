@@ -19,7 +19,7 @@ export interface UseRagChatResult {
   error: string | null;
   activeCitation: Citation | null;
   selectSession: (sessionId: string) => Promise<void>;
-  startNewConversation: () => void;
+  startNewConversation: () => Promise<string | null>;
   deleteSession: (sessionId: string) => Promise<void>;
   sendMessage: (
     question: string,
@@ -135,14 +135,28 @@ export function useRagChat(
     [activeSessionId, cancelStream, service]
   );
 
-  const startNewConversation = useCallback(() => {
+  const startNewConversation = useCallback(async (): Promise<string | null> => {
     cancelStream();
     setError(null);
-    setActiveSessionId(null);
-    setMessages([]);
-    setStreamingContent("");
-    setStreamingCitations([]);
-  }, [cancelStream]);
+    try {
+      const created = await service.createSession();
+      setSessions((prev) => [created, ...prev]);
+      setActiveSessionId(created.id);
+      setMessages([]);
+      setStreamingContent("");
+      setStreamingCitations([]);
+      notify("info", "Nueva conversación creada.");
+      return created.id;
+    } catch (err) {
+      setError(
+        toFriendlyErrorMessage(
+          err,
+          "No se pudo crear una nueva conversación. Intentá nuevamente."
+        )
+      );
+      return null;
+    }
+  }, [cancelStream, notify, service]);
 
   const deleteSession = useCallback(
     async (sessionId: string) => {

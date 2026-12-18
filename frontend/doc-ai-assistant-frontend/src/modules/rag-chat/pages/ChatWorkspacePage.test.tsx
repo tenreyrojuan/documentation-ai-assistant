@@ -234,7 +234,7 @@ describe("ChatWorkspacePage with AppLayout, DocumentsContext & Markdown Chat", (
     });
   });
 
-  it("navigates to a fresh conversation without spawning orphan empty sessions", async () => {
+  it("creates and activates a new conversation when clicking Nueva conversación", async () => {
     const user = userEvent.setup();
     const { chatService } = renderWorkspace({
       documents: [SAMPLE_READY_DOC],
@@ -250,10 +250,15 @@ describe("ChatWorkspacePage with AppLayout, DocumentsContext & Markdown Chat", (
       screen.getByRole("button", { name: "Iniciar nueva conversación" })
     );
 
+    await waitFor(() => {
+      expect(chatService.createSession).toHaveBeenCalledTimes(1);
+    });
     expect(
       await screen.findByText("Consultá tu documentación")
     ).toBeInTheDocument();
-    expect(chatService.createSession).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("Nueva conversación creada.")
+    ).toBeInTheDocument();
   });
 
   it("requires confirmation before deleting a chat session", async () => {

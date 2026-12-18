@@ -52,9 +52,10 @@ export function ChatWorkspacePage({
   };
 
   const handleStartNewConversation = () => {
-    chatState.startNewConversation();
-    window.requestAnimationFrame(() => {
-      composerRef.current?.focus();
+    void chatState.startNewConversation().then(() => {
+      window.requestAnimationFrame(() => {
+        composerRef.current?.focus();
+      });
     });
   };
 
