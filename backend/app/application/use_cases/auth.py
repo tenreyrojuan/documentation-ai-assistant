@@ -52,6 +52,12 @@ class RegisterUserUseCase:
         return AuthSessionResult(access_token=access_token, user=created)
 
 
+_DUMMY_SCRYPT_HASH = (
+    "scrypt$16384$8$1$00112233445566778899aabbccddeeff$"
+    "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+)
+
+
 class LoginUserUseCase:
     """Authenticates an existing user and issues a signed JWT access token."""
 
@@ -68,6 +74,8 @@ class LoginUserUseCase:
     async def execute(self, email: str, password: str) -> AuthSessionResult:
         user = await self._user_repository.get_by_email(email.lower())
         if user is None or not user.is_active:
+            # Equalize response timing to mitigate account enumeration via login latency.
+            await self._password_hasher.verify_password(password, _DUMMY_SCRYPT_HASH)
             raise InvalidCredentialsError("Invalid email or password.")
 
         valid = await self._password_hasher.verify_password(password, user.password_hash)
