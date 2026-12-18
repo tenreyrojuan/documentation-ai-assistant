@@ -8,7 +8,7 @@ export function ProtectedRoute() {
 
   if (isHydrating) {
     return (
-      <div className="flex h-dvh flex-col items-center justify-center gap-3 bg-slate-50 p-6">
+      <div className="bg-canvas flex h-dvh flex-col items-center justify-center gap-3 p-6">
         <SkeletonBlock
           className="h-10 w-64"
           label="Restaurando sesión de usuario"

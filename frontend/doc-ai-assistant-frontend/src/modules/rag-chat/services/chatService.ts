@@ -95,7 +95,7 @@ export const chatService: ChatServicePort = {
       throw new AppRequestError(
         500,
         "STREAM_UNAVAILABLE",
-        "El navegador no recibió un stream SSE legible desde el servidor."
+        "No pudimos recibir la respuesta en tiempo real. Intentá nuevamente."
       );
     }
 

@@ -1,4 +1,10 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +16,7 @@ import type { DocumentServicePort } from "../../documents/services/documentServi
 import type { DocumentItem } from "../../documents/types/document.types";
 import type { ChatServicePort } from "../services/chatService";
 import { parseChatStreamEvent } from "../services/streamParser";
-import type { ChatSession } from "../types/chat.types";
+import type { ChatMessage, ChatSession } from "../types/chat.types";
 import { ChatWorkspacePage } from "./ChatWorkspacePage";
 
 afterEach(() => {
@@ -31,14 +37,36 @@ const SAMPLE_READY_DOC: DocumentItem = {
 
 const SAMPLE_SESSION: ChatSession = {
   id: "session-1",
-  title: "Nueva conversación",
+  title: "Consulta de vacaciones",
   created_at: "2026-11-24T10:01:00Z",
   updated_at: "2026-11-24T10:01:00Z",
 };
 
+const SAMPLE_EXISTING_MESSAGES: ChatMessage[] = [
+  {
+    id: "msg-user-1",
+    session_id: "session-1",
+    role: "USER",
+    content: "¿Cuántos días corresponden?",
+    selected_document_ids: ["doc-1"],
+    citations: [],
+    created_at: "2026-11-24T10:01:05Z",
+  },
+  {
+    id: "msg-assistant-0",
+    session_id: "session-1",
+    role: "ASSISTANT",
+    content: "Corresponden **15 días hábiles** anuales.",
+    selected_document_ids: null,
+    citations: [],
+    created_at: "2026-11-24T10:01:10Z",
+  },
+];
+
 function renderWorkspace(overrides?: {
   documents?: DocumentItem[];
   sessions?: ChatSession[];
+  initialMessages?: ChatMessage[];
   streamImpl?: ChatServicePort["streamMessage"];
 }): { docService: DocumentServicePort; chatService: ChatServicePort } {
   tokenStorage.setToken("valid-test-token");
@@ -48,8 +76,8 @@ function renderWorkspace(overrides?: {
     register: vi.fn<AuthServicePort["register"]>(),
     getProfile: vi.fn<AuthServicePort["getProfile"]>().mockResolvedValue({
       id: "user-1",
-      email: "ada@empresa.com",
-      full_name: "Ada Lovelace",
+      email: "usuario@empresa.com",
+      full_name: "Ana García",
       created_at: "2026-11-24T09:00:00Z",
     }),
   };
@@ -79,8 +107,8 @@ function renderWorkspace(overrides?: {
     getSessionDetail: vi
       .fn<ChatServicePort["getSessionDetail"]>()
       .mockResolvedValue({
-        session: SAMPLE_SESSION,
-        messages: [],
+        session: overrides?.sessions?.[0] ?? SAMPLE_SESSION,
+        messages: overrides?.initialMessages ?? [],
       }),
     deleteSession: vi
       .fn<ChatServicePort["deleteSession"]>()
@@ -98,13 +126,16 @@ function renderWorkspace(overrides?: {
                 document_id: "doc-1",
                 filename: "politica-vacaciones.pdf",
                 page_number: 4,
-                excerpt: "Todo empleado goza de 15 días hábiles anuales.",
+                excerpt: "Todo empleado goza de **15 días hábiles** anuales.",
                 similarity_score: 0.89,
               },
             ],
           });
-          onEvent({ type: "token", content: "Corresponden " });
-          onEvent({ type: "token", content: "15 días hábiles [1]." });
+          onEvent({
+            type: "token",
+            content:
+              "## Licencia anual\n\n- Corresponden **15 días hábiles** [1].",
+          });
           onEvent({
             type: "done",
             message_id: "msg-assistant-1",
@@ -131,17 +162,20 @@ function renderWorkspace(overrides?: {
   return { docService, chatService };
 }
 
-describe("ChatWorkspacePage with AppLayout, DocumentsContext & RAG Chat", () => {
-  it("renders authenticated header and empty states when no PDF documents are uploaded", async () => {
+describe("ChatWorkspacePage with AppLayout, DocumentsContext & Markdown Chat", () => {
+  it("renders authenticated header and empty states without exposing tech stack jargon", async () => {
     renderWorkspace({ documents: [] });
 
-    expect(await screen.findByText("Ada Lovelace")).toBeInTheDocument();
+    expect(await screen.findByText("Ana García")).toBeInTheDocument();
     expect(
       await screen.findByText("Sin documentos cargados")
     ).toBeInTheDocument();
     expect(
       screen.getByText("Subí un documento PDF para comenzar")
     ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(
+      /pgvector|postgresql|sse|rag/i
+    );
   });
 
   it("validates non-PDF uploads on the client before calling Axios", async () => {
@@ -163,7 +197,7 @@ describe("ChatWorkspacePage with AppLayout, DocumentsContext & RAG Chat", () => 
     expect(docService.uploadDocument).not.toHaveBeenCalled();
   });
 
-  it("streams assistant response, renders clickable citation, and opens excerpt modal", async () => {
+  it("streams formatted Markdown, renders inline and footer citations, and opens/closes excerpt modal with Escape", async () => {
     const user = userEvent.setup();
     renderWorkspace({ documents: [SAMPLE_READY_DOC] });
 
@@ -178,21 +212,85 @@ describe("ChatWorkspacePage with AppLayout, DocumentsContext & RAG Chat", () => 
     await user.click(screen.getByRole("button", { name: "Enviar" }));
 
     expect(
-      await screen.findByText("Corresponden 15 días hábiles [1].")
+      await screen.findByRole("heading", { name: "Licencia anual" })
+    ).toBeInTheDocument();
+    expect(screen.getByText("15 días hábiles").tagName).toBe("STRONG");
+
+    const inlineCitationButton = screen.getByRole("button", {
+      name: /Ver cita 1: politica-vacaciones\.pdf, página 4/i,
+    });
+    await user.click(inlineCitationButton);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Todo empleado goza de/i)
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("89%")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
+  it("navigates to a fresh conversation without spawning orphan empty sessions", async () => {
+    const user = userEvent.setup();
+    const { chatService } = renderWorkspace({
+      documents: [SAMPLE_READY_DOC],
+      sessions: [SAMPLE_SESSION],
+      initialMessages: SAMPLE_EXISTING_MESSAGES,
+    });
+
+    expect(
+      await screen.findByText("¿Cuántos días corresponden?")
     ).toBeInTheDocument();
 
-    const citationButton = screen.getByRole("button", {
-      name: /\[1\].*politica-vacaciones\.pdf.*pág\. 4/i,
-    });
-    await user.click(citationButton);
+    await user.click(
+      screen.getByRole("button", { name: "Iniciar nueva conversación" })
+    );
 
-    expect(await screen.findByRole("dialog")).toBeInTheDocument();
     expect(
-      screen.getByText("Todo empleado goza de 15 días hábiles anuales.")
+      await screen.findByText("Consultá tu documentación")
+    ).toBeInTheDocument();
+    expect(chatService.createSession).not.toHaveBeenCalled();
+  });
+
+  it("requires confirmation before deleting a chat session", async () => {
+    const user = userEvent.setup();
+    const { chatService } = renderWorkspace({
+      documents: [SAMPLE_READY_DOC],
+      sessions: [SAMPLE_SESSION],
+      initialMessages: SAMPLE_EXISTING_MESSAGES,
+    });
+
+    expect(
+      await screen.findByText("¿Cuántos días corresponden?")
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Eliminar conversación actual" })
+    );
+
+    const confirmDialog = await screen.findByRole("alertdialog");
+    expect(confirmDialog).toHaveTextContent("Eliminar conversación");
+    expect(chatService.deleteSession).not.toHaveBeenCalled();
+
+    await user.click(
+      within(confirmDialog).getByRole("button", {
+        name: "Eliminar conversación",
+      })
+    );
+
+    await waitFor(() => {
+      expect(chatService.deleteSession).toHaveBeenCalledWith("session-1");
+    });
+    expect(
+      await screen.findByText("Conversación eliminada.")
     ).toBeInTheDocument();
   });
 
-  it("supports cancelling an active SSE stream via AbortController", async () => {
+  it("supports cancelling an active stream via AbortController", async () => {
     const user = userEvent.setup();
     let capturedSignal: AbortSignal | undefined;
 
@@ -224,6 +322,59 @@ describe("ChatWorkspacePage with AppLayout, DocumentsContext & RAG Chat", () => 
     });
     expect(
       await screen.findByText(/\[Generación cancelada\]/)
+    ).toBeInTheDocument();
+  });
+
+  it("filters sources by name, toggles collapsible panels, and requires confirmation to delete a document", async () => {
+    const user = userEvent.setup();
+    const secondDoc: DocumentItem = {
+      ...SAMPLE_READY_DOC,
+      id: "doc-2",
+      filename: "manual-seguridad.pdf",
+    };
+    const { docService } = renderWorkspace({
+      documents: [SAMPLE_READY_DOC, secondDoc],
+      sessions: [SAMPLE_SESSION],
+      initialMessages: SAMPLE_EXISTING_MESSAGES,
+    });
+
+    expect(
+      await screen.findByText("politica-vacaciones.pdf")
+    ).toBeInTheDocument();
+    expect(screen.getByText("manual-seguridad.pdf")).toBeInTheDocument();
+
+    const searchInput = screen.getByLabelText("Filtrar documentos por nombre");
+    await user.type(searchInput, "seguridad");
+    expect(
+      screen.queryByText("politica-vacaciones.pdf")
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("manual-seguridad.pdf")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Eliminar manual-seguridad.pdf" })
+    );
+    const deleteDocDialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(deleteDocDialog).getByRole("button", {
+        name: "Eliminar documento",
+      })
+    );
+    await waitFor(() => {
+      expect(docService.deleteDocument).toHaveBeenCalledWith("doc-2");
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "Contraer panel de fuentes" })
+    );
+    expect(
+      screen.getByRole("button", { name: "Expandir panel de fuentes" })
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Contraer panel de conversaciones" })
+    );
+    expect(
+      screen.getByRole("button", { name: "Expandir panel de conversaciones" })
     ).toBeInTheDocument();
   });
 

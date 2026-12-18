@@ -1,10 +1,15 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useState, type FormEvent, type KeyboardEvent, type Ref } from "react";
 import { Button } from "../../../shared/components/Button";
+import {
+  SendArrowIcon,
+  StopSquareIcon,
+} from "../../../shared/components/Icons";
 import { hasNonWhitespaceText } from "../../../shared/utils/formatters";
 
 export interface ChatComposerFormProps {
   selectedSourcesCount: number;
   isStreaming: boolean;
+  textareaRef?: Ref<HTMLTextAreaElement>;
   onSend: (question: string) => Promise<void>;
   onCancelStream: () => void;
 }
@@ -12,6 +17,7 @@ export interface ChatComposerFormProps {
 export function ChatComposerForm({
   selectedSourcesCount,
   isStreaming,
+  textareaRef,
   onSend,
   onCancelStream,
 }: ChatComposerFormProps) {
@@ -41,17 +47,25 @@ export function ChatComposerForm({
     }
   };
 
+  const sourcesSummary =
+    selectedSourcesCount === 0
+      ? "Sin fuentes"
+      : selectedSourcesCount === 1
+        ? "1 fuente"
+        : `${selectedSourcesCount} fuentes`;
+
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-t border-slate-200 bg-white px-4 py-3.5 sm:px-8"
+      className="border-border bg-surface border-t px-4 pt-3 pb-3.5 sm:px-8"
     >
-      <div className="mx-auto max-w-4xl">
-        <div className="flex items-end gap-2.5 rounded-2xl border border-slate-300 bg-slate-50 p-2 focus-within:border-indigo-500 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-500/20">
+      <div className="mx-auto max-w-[74ch]">
+        <div className="border-border bg-surface-subtle focus-within:border-accent focus-within:bg-surface focus-within:ring-accent/15 flex items-end gap-2 rounded-2xl border p-2 transition-colors duration-150 focus-within:ring-2">
           <label htmlFor="rag-question-input" className="sr-only">
             Escribí tu pregunta sobre los documentos seleccionados
           </label>
           <textarea
+            ref={textareaRef}
             id="rag-question-input"
             rows={2}
             value={question}
@@ -60,38 +74,58 @@ export function ChatComposerForm({
             disabled={selectedSourcesCount === 0 || isStreaming}
             placeholder={
               selectedSourcesCount === 0
-                ? "Seleccioná al menos un PDF listo en la biblioteca para consultar..."
-                : "Preguntá sobre los documentos seleccionados (Enter para enviar)..."
+                ? "Seleccioná al menos un PDF listo en Fuentes para consultar..."
+                : "Escribí una pregunta sobre tus documentos..."
             }
-            className="max-h-36 min-h-11 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:cursor-not-allowed"
+            className="text-ink placeholder:text-ink-muted disabled:text-ink-muted max-h-40 min-h-11 flex-1 resize-none bg-transparent px-2.5 py-2 text-sm leading-relaxed focus:outline-none sm:text-base"
           />
 
-          {isStreaming ? (
-            <Button
-              type="button"
-              variant="danger"
-              size="md"
-              onClick={onCancelStream}
+          <div className="flex shrink-0 items-center gap-2 pb-0.5">
+            <span
+              className={`hidden rounded-lg px-2 py-1 text-xs font-medium sm:inline-block ${
+                selectedSourcesCount > 0
+                  ? "bg-accent-soft text-accent"
+                  : "bg-warning-soft text-warning"
+              }`}
             >
-              Detener
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              disabled={!canSend}
-            >
-              Enviar
-            </Button>
-          )}
+              {sourcesSummary}
+            </span>
+
+            {isStreaming ? (
+              <Button
+                type="button"
+                variant="danger"
+                size="md"
+                onClick={onCancelStream}
+                aria-label="Detener"
+              >
+                <StopSquareIcon className="h-3.5 w-3.5" />
+                <span>Detener</span>
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                disabled={!canSend}
+                aria-label="Enviar"
+              >
+                <span>Enviar</span>
+                <SendArrowIcon className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
         </div>
 
-        <p className="mt-1.5 text-right text-[11px] text-slate-400">
-          {selectedSourcesCount > 0
-            ? `Búsqueda acotada a ${selectedSourcesCount} documento(s) seleccionado(s)`
-            : "Sin fuentes seleccionadas"}
-        </p>
+        <div className="text-ink-muted mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+          <span>
+            Las respuestas se basan únicamente en tus fuentes seleccionadas.
+            Verificá siempre las citas.
+          </span>
+          <span className="hidden sm:inline">
+            Enter para enviar, Shift+Enter para salto de línea
+          </span>
+        </div>
       </div>
     </form>
   );

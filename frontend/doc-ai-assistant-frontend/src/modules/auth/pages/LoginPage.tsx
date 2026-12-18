@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { AppRequestError } from "../../../shared/api/errors";
 import { Button } from "../../../shared/components/Button";
 import { ErrorBanner } from "../../../shared/components/ErrorBanner";
 import { Input } from "../../../shared/components/Input";
+import { toFriendlyErrorMessage } from "../../../shared/utils/errorMessages";
 import { hasNonWhitespaceText } from "../../../shared/utils/formatters";
 import { useAuth } from "../hooks/useAuth";
 
@@ -27,7 +27,7 @@ export function LoginPage() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!hasNonWhitespaceText(email) || !hasNonWhitespaceText(password)) {
-      setError("Ingresá tu email corporativo y contraseña.");
+      setError("Completá tu email corporativo y tu contraseña para ingresar.");
       return;
     }
 
@@ -37,11 +37,12 @@ export function LoginPage() {
       await login({ email, password });
       void navigate(redirectTarget, { replace: true });
     } catch (err) {
-      if (err instanceof AppRequestError) {
-        setError(err.detail);
-      } else {
-        setError("No se pudo iniciar sesión. Intentá nuevamente.");
-      }
+      setError(
+        toFriendlyErrorMessage(
+          err,
+          "No se pudo iniciar sesión. Revisá tus datos e intentá nuevamente."
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -50,9 +51,11 @@ export function LoginPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Iniciar sesión</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Accedé a tu biblioteca privada de documentos PDF y consultas RAG.
+        <h2 className="text-ink text-2xl font-bold tracking-tight">
+          Iniciar sesión
+        </h2>
+        <p className="text-ink-muted mt-1.5 text-sm leading-relaxed">
+          Ingresá a tu biblioteca privada de documentos y conversaciones.
         </p>
       </div>
 
@@ -60,7 +63,11 @@ export function LoginPage() {
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        noValidate
+        className="space-y-4"
+      >
         <Input
           id="login-email"
           label="Email corporativo"
@@ -81,25 +88,25 @@ export function LoginPage() {
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="••••••••"
+          placeholder="Ingresá tu contraseña"
           disabled={isSubmitting}
         />
 
         <Button
           type="submit"
           variant="primary"
-          className="w-full"
+          className="mt-2 w-full"
           disabled={isSubmitting}
         >
           {isSubmitting ? "Ingresando..." : "Ingresar"}
         </Button>
       </form>
 
-      <p className="text-center text-xs text-slate-600">
+      <p className="border-border text-ink-muted border-t pt-5 text-center text-sm">
         ¿Todavía no tenés cuenta?{" "}
         <Link
           to="/register"
-          className="font-semibold text-indigo-600 hover:text-indigo-500"
+          className="text-accent hover:text-accent-hover font-semibold underline-offset-2 hover:underline"
         >
           Crear cuenta
         </Link>

@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { CheckIcon, CopyIcon } from "../../../shared/components/Icons";
+import { MarkdownContent } from "../../../shared/components/MarkdownContent";
 import type { ChatMessage, Citation } from "../types/chat.types";
 import { CitationChip } from "./CitationChip";
 
@@ -12,39 +15,60 @@ export function MessageBubble({
   isStreaming = false,
   onSelectCitation,
 }: MessageBubbleProps) {
+  const [copied, setCopied] = useState(false);
   const isUser = message.role === "USER";
 
-  return (
-    <article
-      className={`flex w-full ${isUser ? "justify-end" : "justify-start"}`}
-    >
-      <div
-        className={`max-w-3xl rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-2xs ${
-          isUser
-            ? "bg-indigo-600 text-white"
-            : "border border-slate-200 bg-white text-slate-800"
-        }`}
-      >
-        <div className="mb-1 text-[11px] font-semibold tracking-wide uppercase opacity-70">
-          {isUser ? "Vos" : "Asistente RAG"}
-        </div>
+  const handleCopyMessage = () => {
+    if (!navigator.clipboard) {
+      return;
+    }
+    void navigator.clipboard.writeText(message.content).then(() => {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    });
+  };
 
-        <p className="whitespace-pre-wrap">
-          {message.content}
+  if (isUser) {
+    return (
+      <article aria-label="Tu consulta" className="flex w-full justify-end">
+        <div className="border-border bg-surface-subtle text-ink max-w-[85%] rounded-2xl border px-4 py-3 text-base leading-relaxed sm:max-w-[75%]">
+          <p className="whitespace-pre-wrap">{message.content}</p>
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <article aria-label="Respuesta del asistente" className="w-full py-1">
+      <div className="space-y-3">
+        <div className="min-w-0">
+          <MarkdownContent
+            content={message.content}
+            citations={message.citations}
+            onSelectCitation={onSelectCitation}
+          />
           {isStreaming && (
             <span
+              role="status"
               aria-label="Generando respuesta"
-              className="ml-1 inline-block h-4 w-1.5 animate-pulse bg-indigo-600 align-middle"
-            />
+              className="text-accent mt-2 inline-flex items-center gap-2 text-xs font-medium"
+            >
+              <span
+                aria-hidden="true"
+                className="bg-accent h-2 w-2 rounded-full"
+              />
+              Escribiendo respuesta...
+            </span>
           )}
-        </p>
+        </div>
 
-        {!isUser && message.citations.length > 0 && (
-          <div className="mt-3 border-t border-slate-100 pt-2.5">
-            <p className="mb-1.5 text-[11px] font-semibold text-slate-500">
-              Fuentes verificadas (clic para inspeccionar fragmento):
+        {!isStreaming && message.citations.length > 0 && (
+          <div className="border-border/80 border-t pt-3">
+            <p className="text-ink-muted mb-2 text-xs font-medium">
+              Fuentes citadas (seleccioná una cita para leer el fragmento
+              original):
             </p>
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {message.citations.map((citation) => (
                 <CitationChip
                   key={`${message.id}-cit-${citation.citation_index}`}
@@ -53,6 +77,29 @@ export function MessageBubble({
                 />
               ))}
             </div>
+          </div>
+        )}
+
+        {!isStreaming && message.content.length > 0 && (
+          <div className="flex items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={handleCopyMessage}
+              aria-label={copied ? "Respuesta copiada" : "Copiar respuesta"}
+              className="text-ink-muted hover:bg-surface-hover hover:text-ink inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition-colors duration-150"
+            >
+              {copied ? (
+                <>
+                  <CheckIcon className="text-success h-3.5 w-3.5" />
+                  <span>Copiado</span>
+                </>
+              ) : (
+                <>
+                  <CopyIcon className="h-3.5 w-3.5" />
+                  <span>Copiar respuesta</span>
+                </>
+              )}
+            </button>
           </div>
         )}
       </div>

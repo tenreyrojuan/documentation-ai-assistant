@@ -26,4 +26,3 @@ export function isApiErrorPayload(value: unknown): value is ApiErrorPayload {
     typeof (value as Record<string, unknown>).detail === "string"
   );
 }
-

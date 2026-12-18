@@ -68,14 +68,14 @@ export function normalizeAxiosError(error: unknown): unknown {
       return new AppRequestError(
         0,
         "NETWORK_ERROR",
-        "No se pudo conectar con el servidor. Verificá que el backend esté en ejecución."
+        "No pudimos conectarnos con el servicio. Verificá tu conexión e intentá nuevamente."
       );
     }
 
     return new AppRequestError(
       status,
       "HTTP_ERROR",
-      `El servidor respondió con estado HTTP ${status}.`
+      "No se pudo completar la solicitud en este momento."
     );
   }
 
