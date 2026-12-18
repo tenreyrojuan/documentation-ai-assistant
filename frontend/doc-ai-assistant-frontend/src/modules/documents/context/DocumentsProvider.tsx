@@ -6,8 +6,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AppRequestError } from "../../../shared/api/errors";
 import { useToast } from "../../../shared/hooks/useToast";
+import { toFriendlyErrorMessage } from "../../../shared/utils/errorMessages";
 import {
   documentService,
   type DocumentServicePort,
@@ -20,16 +20,6 @@ import {
 
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const POLL_INTERVAL_MS = 2000;
-
-function toUserErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof AppRequestError) {
-    return error.detail;
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  return fallback;
-}
 
 export interface DocumentsProviderProps {
   children: ReactNode;
@@ -82,7 +72,10 @@ export function DocumentsProvider({
         return;
       }
       setError(
-        toUserErrorMessage(err, "No se pudieron cargar los documentos.")
+        toFriendlyErrorMessage(
+          err,
+          "No se pudieron cargar tus documentos. Intentá nuevamente."
+        )
       );
     } finally {
       setIsLoading(false);
@@ -104,7 +97,10 @@ export function DocumentsProvider({
           return;
         }
         setError(
-          toUserErrorMessage(err, "No se pudieron cargar los documentos.")
+          toFriendlyErrorMessage(
+            err,
+            "No se pudieron cargar tus documentos. Intentá nuevamente."
+          )
         );
         setIsLoading(false);
       });
@@ -141,9 +137,9 @@ export function DocumentsProvider({
             return;
           }
           setError(
-            toUserErrorMessage(
+            toFriendlyErrorMessage(
               err,
-              "No se pudo actualizar el estado de procesamiento de los documentos."
+              "No se pudo actualizar el estado de tus documentos."
             )
           );
         });
@@ -161,11 +157,15 @@ export function DocumentsProvider({
 
       const lowerName = file.name.toLowerCase();
       if (!lowerName.endsWith(".pdf") || file.type !== "application/pdf") {
-        setUploadError("Solo se permiten archivos PDF válidos (.pdf).");
+        setUploadError(
+          "Solo se permiten archivos PDF válidos (.pdf). Seleccioná otro archivo."
+        );
         return;
       }
       if (file.size > MAX_PDF_BYTES) {
-        setUploadError("El archivo supera el límite máximo de 20 MB.");
+        setUploadError(
+          "El archivo supera el límite máximo de 20 MB. Reducí su tamaño e intentá nuevamente."
+        );
         return;
       }
       if (file.size === 0) {
@@ -180,10 +180,16 @@ export function DocumentsProvider({
           onProgress: (percent) => setUploadProgress(percent),
         });
         setDocuments((prev) => [created, ...prev]);
-        notify("info", `'${created.filename}' en cola de procesamiento.`);
+        notify(
+          "info",
+          `'${created.filename}' subido. Se está preparando para tus consultas.`
+        );
       } catch (err) {
         setUploadError(
-          toUserErrorMessage(err, "Error al subir el documento PDF.")
+          toFriendlyErrorMessage(
+            err,
+            "No se pudo subir el documento PDF. Intentá nuevamente."
+          )
         );
       } finally {
         setIsUploading(false);
@@ -202,9 +208,14 @@ export function DocumentsProvider({
         setSelectedDocumentIds((prev) =>
           prev.filter((id) => id !== documentId)
         );
-        notify("success", "Documento y vectores eliminados.");
+        notify("success", "Documento eliminado de tu biblioteca.");
       } catch (err) {
-        setError(toUserErrorMessage(err, "No se pudo eliminar el documento."));
+        setError(
+          toFriendlyErrorMessage(
+            err,
+            "No se pudo eliminar el documento. Intentá nuevamente."
+          )
+        );
       }
     },
     [notify, service]

@@ -1,4 +1,5 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { PlusIcon, UploadIcon } from "../../../shared/components/Icons";
 
 export interface PdfUploadDropzoneProps {
   isUploading: boolean;
@@ -36,21 +37,23 @@ export function PdfUploadDropzone({
 
   const progressLabel =
     uploadProgress !== null
-      ? `Subiendo PDF (${uploadProgress}%)...`
-      : "Subiendo y validando PDF...";
+      ? `Subiendo documento (${uploadProgress}%)...`
+      : "Subiendo documento...";
 
   return (
     <div
-      onDragOver={(e) => {
-        e.preventDefault();
-        setIsDragging(true);
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!isUploading) {
+          setIsDragging(true);
+        }
       }}
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
-      className={`rounded-xl border-2 border-dashed p-3.5 text-center transition-colors ${
+      className={`rounded-xl border transition-colors duration-150 ${
         isDragging
-          ? "border-indigo-500 bg-indigo-50"
-          : "border-slate-300 bg-white hover:border-indigo-400"
+          ? "border-accent bg-accent-soft"
+          : "border-border bg-surface-subtle hover:border-border-strong hover:bg-surface-hover"
       }`}
     >
       <input
@@ -66,15 +69,36 @@ export function PdfUploadDropzone({
         type="button"
         disabled={isUploading}
         onClick={() => inputRef.current?.click()}
-        className="w-full cursor-pointer text-center focus:outline-none disabled:cursor-not-allowed"
+        className="flex min-h-11 w-full flex-col items-center justify-center gap-1 rounded-xl px-3 py-3 text-center"
       >
-        <p className="text-xs font-semibold text-indigo-700">
-          {isUploading ? progressLabel : "+ Agregar fuente PDF"}
-        </p>
-        <p className="mt-0.5 text-[11px] text-slate-500">
-          Arrastrá o hacé clic · Solo PDF hasta 20 MB
-        </p>
+        <span className="text-ink inline-flex items-center gap-2 text-sm font-semibold">
+          {isUploading ? (
+            <UploadIcon className="text-accent h-4 w-4" />
+          ) : (
+            <PlusIcon className="text-accent h-4 w-4" />
+          )}
+          <span>{isUploading ? progressLabel : "Agregar fuente PDF"}</span>
+        </span>
+        <span className="text-ink-muted text-xs">
+          Arrastrá o elegí un archivo PDF (máximo 20 MB)
+        </span>
       </button>
+
+      {isUploading && uploadProgress !== null && (
+        <div
+          role="progressbar"
+          aria-valuenow={uploadProgress}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label="Progreso de subida"
+          className="bg-border mx-3 mb-3 h-1.5 overflow-hidden rounded-full"
+        >
+          <div
+            className="bg-accent h-full rounded-full transition-[width] duration-150"
+            style={{ width: `${Math.min(100, Math.max(0, uploadProgress))}%` }}
+          />
+        </div>
+      )}
     </div>
   );
 }

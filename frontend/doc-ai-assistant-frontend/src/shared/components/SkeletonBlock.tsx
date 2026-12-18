@@ -12,7 +12,7 @@ export function SkeletonBlock({
       role="status"
       aria-busy="true"
       aria-label={label}
-      className={`animate-pulse rounded-lg bg-slate-200/80 ${className}`}
+      className={`bg-border/60 animate-pulse rounded-xl ${className}`}
     />
   );
 }

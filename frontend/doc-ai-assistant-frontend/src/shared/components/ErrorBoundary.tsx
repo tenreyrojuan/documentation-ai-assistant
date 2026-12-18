@@ -33,17 +33,17 @@ export class ErrorBoundary extends Component<
   render(): ReactNode {
     if (this.state.hasError) {
       return (
-        <div className="flex min-h-dvh items-center justify-center bg-slate-50 p-6">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-            <h1 className="text-lg font-semibold text-slate-900">
-              Algo salió mal en la interfaz
+        <div className="bg-canvas flex min-h-dvh items-center justify-center p-6">
+          <div className="border-border bg-surface w-full max-w-md rounded-2xl border p-7 text-center shadow-sm">
+            <h1 className="text-ink text-lg font-semibold">
+              Algo salió mal en la pantalla
             </h1>
-            <p className="mt-2 text-sm text-slate-600">
-              Ocurrió un error inesperado al renderizar la aplicación. Recargá
-              la página para recuperar la sesión.
+            <p className="text-ink-muted mt-2 text-sm leading-relaxed">
+              Ocurrió un inconveniente inesperado al mostrar la vista. Recargá
+              la página para retomar tu trabajo.
             </p>
-            <div className="mt-5">
-              <Button onClick={this.handleReload}>Recargar aplicación</Button>
+            <div className="mt-6">
+              <Button onClick={this.handleReload}>Recargar página</Button>
             </div>
           </div>
         </div>

@@ -1,32 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppRequestError } from "../../../shared/api/errors";
+import { useToast } from "../../../shared/hooks/useToast";
+import { toFriendlyErrorMessage } from "../../../shared/utils/errorMessages";
 import { hasNonWhitespaceText } from "../../../shared/utils/formatters";
 import { chatService, type ChatServicePort } from "../services/chatService";
 import type { ChatMessage, ChatSession, Citation } from "../types/chat.types";
 
-function toErrorMessage(error: unknown, fallback: string): string {
-  if (error instanceof AppRequestError) {
-    return error.detail;
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  return fallback;
-}
-
 export interface UseRagChatResult {
   sessions: ChatSession[];
   activeSessionId: string | null;
+  activeSession: ChatSession | null;
   messages: ChatMessage[];
   isLoadingSessions: boolean;
   isLoadingMessages: boolean;
+  deletingSessionId: string | null;
   isStreaming: boolean;
   streamingContent: string;
   streamingCitations: Citation[];
   error: string | null;
   activeCitation: Citation | null;
   selectSession: (sessionId: string) => Promise<void>;
-  createNewSession: () => Promise<string | null>;
+  startNewConversation: () => void;
   deleteSession: (sessionId: string) => Promise<void>;
   sendMessage: (
     question: string,
@@ -40,11 +33,15 @@ export interface UseRagChatResult {
 export function useRagChat(
   service: ChatServicePort = chatService
 ): UseRagChatResult {
+  const { notify } = useToast();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isLoadingSessions, setIsLoadingSessions] = useState<boolean>(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState<boolean>(false);
+  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(
+    null
+  );
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [streamingContent, setStreamingContent] = useState<string>("");
   const [streamingCitations, setStreamingCitations] = useState<Citation[]>([]);
@@ -52,6 +49,11 @@ export function useRagChat(
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
 
   const streamAbortRef = useRef<AbortController | null>(null);
+  const sessionsRef = useRef<ChatSession[]>([]);
+
+  useEffect(() => {
+    sessionsRef.current = sessions;
+  }, [sessions]);
 
   const cancelStream = useCallback(() => {
     if (streamAbortRef.current) {
@@ -89,7 +91,10 @@ export function useRagChat(
           return;
         }
         setError(
-          toErrorMessage(err, "No se pudo cargar el historial de sesiones.")
+          toFriendlyErrorMessage(
+            err,
+            "No se pudo cargar el historial de conversaciones."
+          )
         );
         setIsLoadingSessions(false);
       });
@@ -111,11 +116,18 @@ export function useRagChat(
       setActiveSessionId(sessionId);
       setIsLoadingMessages(true);
       setError(null);
+      setStreamingContent("");
+      setStreamingCitations([]);
       try {
         const detail = await service.getSessionDetail(sessionId);
         setMessages(detail.messages);
       } catch (err) {
-        setError(toErrorMessage(err, "No se pudieron recuperar los mensajes."));
+        setError(
+          toFriendlyErrorMessage(
+            err,
+            "No se pudieron recuperar los mensajes de esta conversación."
+          )
+        );
       } finally {
         setIsLoadingMessages(false);
       }
@@ -123,46 +135,56 @@ export function useRagChat(
     [activeSessionId, cancelStream, service]
   );
 
-  const createNewSession = useCallback(async (): Promise<string | null> => {
+  const startNewConversation = useCallback(() => {
     cancelStream();
     setError(null);
-    try {
-      const created = await service.createSession();
-      setSessions((prev) => [created, ...prev]);
-      setActiveSessionId(created.id);
-      setMessages([]);
-      setStreamingContent("");
-      setStreamingCitations([]);
-      return created.id;
-    } catch (err) {
-      setError(toErrorMessage(err, "No se pudo crear una nueva conversación."));
-      return null;
-    }
-  }, [cancelStream, service]);
+    setActiveSessionId(null);
+    setMessages([]);
+    setStreamingContent("");
+    setStreamingCitations([]);
+  }, [cancelStream]);
 
   const deleteSession = useCallback(
     async (sessionId: string) => {
       cancelStream();
+      setDeletingSessionId(sessionId);
+      setError(null);
       try {
         await service.deleteSession(sessionId);
-        const remaining = sessions.filter((item) => item.id !== sessionId);
+        const remaining = sessionsRef.current.filter(
+          (item) => item.id !== sessionId
+        );
         setSessions(remaining);
+        notify("success", "Conversación eliminada.");
+
         if (activeSessionId === sessionId) {
           if (remaining.length > 0) {
             const nextId = remaining[0].id;
             setActiveSessionId(nextId);
-            const detail = await service.getSessionDetail(nextId);
-            setMessages(detail.messages);
+            setIsLoadingMessages(true);
+            try {
+              const detail = await service.getSessionDetail(nextId);
+              setMessages(detail.messages);
+            } finally {
+              setIsLoadingMessages(false);
+            }
           } else {
             setActiveSessionId(null);
             setMessages([]);
           }
         }
       } catch (err) {
-        setError(toErrorMessage(err, "No se pudo eliminar la sesión de chat."));
+        setError(
+          toFriendlyErrorMessage(
+            err,
+            "No se pudo eliminar la conversación. Intentá nuevamente."
+          )
+        );
+      } finally {
+        setDeletingSessionId(null);
       }
     },
-    [activeSessionId, cancelStream, service, sessions]
+    [activeSessionId, cancelStream, notify, service]
   );
 
   const sendMessage = useCallback(
@@ -182,7 +204,10 @@ export function useRagChat(
           targetSessionId = created.id;
         } catch (err) {
           setError(
-            toErrorMessage(err, "No se pudo iniciar la sesión de chat.")
+            toFriendlyErrorMessage(
+              err,
+              "No se pudo iniciar la conversación. Intentá nuevamente."
+            )
           );
           return;
         }
@@ -250,7 +275,12 @@ export function useRagChat(
                 setStreamingContent("");
                 setStreamingCitations([]);
               } else if (event.type === "error") {
-                setError(event.detail);
+                setError(
+                  toFriendlyErrorMessage(
+                    new Error(event.detail),
+                    "No se pudo completar la respuesta. Intentá nuevamente."
+                  )
+                );
               }
             },
           }
@@ -262,7 +292,7 @@ export function useRagChat(
               id: `cancelled-${Date.now()}`,
               session_id: targetSessionId,
               role: "ASSISTANT",
-              content: `${accumulatedText} [Generación cancelada]`,
+              content: `${accumulatedText}\n\n[Generación cancelada]`,
               selected_document_ids: null,
               citations: latestCitations,
               created_at: new Date().toISOString(),
@@ -274,9 +304,9 @@ export function useRagChat(
           return;
         }
         setError(
-          toErrorMessage(
+          toFriendlyErrorMessage(
             err,
-            "Ocurrió un error al recibir la respuesta del asistente."
+            "No se pudo recibir la respuesta. Verificá tu conexión e intentá nuevamente."
           )
         );
       } finally {
@@ -295,19 +325,24 @@ export function useRagChat(
     setError(null);
   }, []);
 
+  const activeSession =
+    sessions.find((session) => session.id === activeSessionId) ?? null;
+
   return {
     sessions,
     activeSessionId,
+    activeSession,
     messages,
     isLoadingSessions,
     isLoadingMessages,
+    deletingSessionId,
     isStreaming,
     streamingContent,
     streamingCitations,
     error,
     activeCitation,
     selectSession,
-    createNewSession,
+    startNewConversation,
     deleteSession,
     sendMessage,
     cancelStream,

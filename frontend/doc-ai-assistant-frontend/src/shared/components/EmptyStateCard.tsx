@@ -1,26 +1,29 @@
 import type { ReactNode } from "react";
+import { DocumentIcon } from "./Icons";
 
 export interface EmptyStateCardProps {
   title: string;
   description: string;
+  icon?: ReactNode;
   action?: ReactNode;
 }
 
 export function EmptyStateCard({
   title,
   description,
+  icon,
   action,
 }: EmptyStateCardProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-6 py-8 text-center">
-      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 text-sm font-semibold text-indigo-700">
-        PDF
+    <div className="border-border-strong bg-surface-subtle flex flex-col items-center justify-center rounded-2xl border border-dashed px-6 py-8 text-center">
+      <div className="border-border bg-surface text-accent mb-3 flex h-11 w-11 items-center justify-center rounded-xl border">
+        {icon ?? <DocumentIcon className="h-5 w-5" />}
       </div>
-      <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-      <p className="mt-1 max-w-sm text-xs leading-relaxed text-slate-600">
+      <h3 className="text-ink text-base font-semibold">{title}</h3>
+      <p className="text-ink-muted mt-1.5 max-w-md text-sm leading-relaxed">
         {description}
       </p>
-      {action && <div className="mt-4">{action}</div>}
+      {action && <div className="mt-5">{action}</div>}
     </div>
   );
 }

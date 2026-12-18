@@ -1,68 +1,91 @@
+import type { Ref } from "react";
 import { Button } from "../../../shared/components/Button";
+import {
+  ChatHistoryIcon,
+  PlusIcon,
+  TrashIcon,
+} from "../../../shared/components/Icons";
 import { SkeletonBlock } from "../../../shared/components/SkeletonBlock";
 import type { ChatSession } from "../types/chat.types";
 
 export interface ChatSessionBarProps {
-  sessions: ChatSession[];
-  activeSessionId: string | null;
+  activeSession: ChatSession | null;
+  sessionsCount: number;
   isLoadingSessions: boolean;
-  onSelectSession: (sessionId: string) => void;
-  onCreateSession: () => void;
-  onDeleteSession: (sessionId: string) => void;
+  isMobileHistoryOpen: boolean;
+  mobileHistoryTriggerRef?: Ref<HTMLButtonElement>;
+  onOpenMobileHistory: () => void;
+  onStartNewConversation: () => void;
+  onRequestDeleteActive: (session: ChatSession) => void;
 }
 
 export function ChatSessionBar({
-  sessions,
-  activeSessionId,
+  activeSession,
+  sessionsCount,
   isLoadingSessions,
-  onSelectSession,
-  onCreateSession,
-  onDeleteSession,
+  isMobileHistoryOpen,
+  mobileHistoryTriggerRef,
+  onOpenMobileHistory,
+  onStartNewConversation,
+  onRequestDeleteActive,
 }: ChatSessionBarProps) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5 sm:px-6">
-      <div className="flex items-center gap-2">
+    <div className="border-border flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-3 sm:px-6">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
         {isLoadingSessions ? (
-          <SkeletonBlock className="h-8 w-48" label="Cargando sesiones" />
-        ) : sessions.length > 0 ? (
-          <div className="flex items-center gap-2">
-            <label htmlFor="session-selector" className="sr-only">
-              Sesión activa
-            </label>
-            <select
-              id="session-selector"
-              value={activeSessionId ?? ""}
-              onChange={(event) => onSelectSession(event.target.value)}
-              className="max-w-xs truncate rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-            >
-              {sessions.map((session) => (
-                <option key={session.id} value={session.id}>
-                  {session.title}
-                </option>
-              ))}
-            </select>
-
-            {activeSessionId && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onDeleteSession(activeSessionId)}
-                aria-label="Eliminar conversación actual"
-              >
-                Borrar chat
-              </Button>
-            )}
-          </div>
+          <SkeletonBlock className="h-6 w-48" label="Cargando conversación" />
         ) : (
-          <span className="text-sm font-medium text-slate-600">
-            Nueva sesión de consulta
-          </span>
+          <h2
+            title={activeSession?.title ?? "Nueva conversación"}
+            className="text-ink truncate text-sm font-semibold sm:text-base"
+          >
+            {activeSession ? activeSession.title : "Nueva conversación"}
+          </h2>
         )}
       </div>
 
-      <Button variant="primary" size="sm" onClick={onCreateSession}>
-        + Nueva conversación
-      </Button>
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <Button
+          ref={mobileHistoryTriggerRef}
+          variant="secondary"
+          size="sm"
+          className="xl:hidden"
+          aria-expanded={isMobileHistoryOpen}
+          aria-label="Abrir historial de conversaciones"
+          onClick={onOpenMobileHistory}
+        >
+          <ChatHistoryIcon className="text-ink-secondary h-4 w-4" />
+          <span className="hidden sm:inline">Conversaciones</span>
+          {sessionsCount > 0 && (
+            <span className="bg-surface-subtle text-ink-secondary rounded px-1.5 py-0.5 text-xs font-semibold">
+              {sessionsCount}
+            </span>
+          )}
+        </Button>
+
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onStartNewConversation}
+          aria-label="Iniciar nueva conversación"
+        >
+          <PlusIcon className="text-accent h-4 w-4" />
+          <span>Nueva conversación</span>
+        </Button>
+
+        {activeSession && (
+          <Button
+            variant="dangerGhost"
+            size="sm"
+            onClick={() => onRequestDeleteActive(activeSession)}
+            aria-label="Eliminar conversación actual"
+            title="Eliminar conversación actual"
+          >
+            <TrashIcon className="h-4 w-4" />
+            <span className="hidden sm:inline">Eliminar</span>
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

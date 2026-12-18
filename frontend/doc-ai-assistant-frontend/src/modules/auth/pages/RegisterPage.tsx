@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { AppRequestError } from "../../../shared/api/errors";
 import { Button } from "../../../shared/components/Button";
 import { ErrorBanner } from "../../../shared/components/ErrorBanner";
 import { Input } from "../../../shared/components/Input";
+import { toFriendlyErrorMessage } from "../../../shared/utils/errorMessages";
 import { hasNonWhitespaceText } from "../../../shared/utils/formatters";
 import { useAuth } from "../hooks/useAuth";
 
@@ -20,7 +20,11 @@ export function RegisterPage() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!hasNonWhitespaceText(fullName) || fullName.length < 2) {
-      setError("Ingresá tu nombre completo (mínimo 2 caracteres).");
+      setError("Ingresá tu nombre completo con al menos 2 caracteres.");
+      return;
+    }
+    if (!hasNonWhitespaceText(email) || !email.includes("@")) {
+      setError("Ingresá una dirección de email corporativo válida.");
       return;
     }
     if (password.length < 8) {
@@ -34,11 +38,12 @@ export function RegisterPage() {
       await register({ email, full_name: fullName, password });
       void navigate("/", { replace: true });
     } catch (err) {
-      if (err instanceof AppRequestError) {
-        setError(err.detail);
-      } else {
-        setError("No se pudo registrar la cuenta. Intentá nuevamente.");
-      }
+      setError(
+        toFriendlyErrorMessage(
+          err,
+          "No se pudo crear la cuenta. Revisá los datos e intentá nuevamente."
+        )
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -47,9 +52,12 @@ export function RegisterPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Crear cuenta</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Configurá tu espacio aislado para indexar documentación interna.
+        <h2 className="text-ink text-2xl font-bold tracking-tight">
+          Crear cuenta
+        </h2>
+        <p className="text-ink-muted mt-1.5 text-sm leading-relaxed">
+          Configurá tu espacio privado para organizar y consultar tus archivos
+          PDF.
         </p>
       </div>
 
@@ -57,7 +65,11 @@ export function RegisterPage() {
         <ErrorBanner message={error} onDismiss={() => setError(null)} />
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+      <form
+        onSubmit={(e) => void handleSubmit(e)}
+        noValidate
+        className="space-y-4"
+      >
         <Input
           id="register-fullname"
           label="Nombre completo"
@@ -67,7 +79,7 @@ export function RegisterPage() {
           minLength={2}
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
-          placeholder="Ada Lovelace"
+          placeholder="Tu nombre y apellido"
           disabled={isSubmitting}
         />
 
@@ -79,38 +91,39 @@ export function RegisterPage() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="ada@empresa.com"
+          placeholder="nombre@empresa.com"
           disabled={isSubmitting}
         />
 
         <Input
           id="register-password"
-          label="Contraseña (mínimo 8 caracteres)"
+          label="Contraseña"
           type="password"
           autoComplete="new-password"
           required
           minLength={8}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="••••••••"
+          placeholder="Mínimo 8 caracteres"
+          helperText="Usá al menos 8 caracteres combinando letras y números."
           disabled={isSubmitting}
         />
 
         <Button
           type="submit"
           variant="primary"
-          className="w-full"
+          className="mt-2 w-full"
           disabled={isSubmitting}
         >
           {isSubmitting ? "Creando cuenta..." : "Crear cuenta"}
         </Button>
       </form>
 
-      <p className="text-center text-xs text-slate-600">
+      <p className="border-border text-ink-muted border-t pt-5 text-center text-sm">
         ¿Ya tenés una cuenta?{" "}
         <Link
           to="/login"
-          className="font-semibold text-indigo-600 hover:text-indigo-500"
+          className="text-accent hover:text-accent-hover font-semibold underline-offset-2 hover:underline"
         >
           Iniciar sesión
         </Link>

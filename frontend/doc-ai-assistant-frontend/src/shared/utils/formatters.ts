@@ -26,4 +26,3 @@ export function formatShortDate(isoDate: string): string {
     minute: "2-digit",
   }).format(date);
 }
-

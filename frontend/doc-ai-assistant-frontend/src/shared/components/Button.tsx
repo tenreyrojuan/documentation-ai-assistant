@@ -1,31 +1,36 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import type { ButtonHTMLAttributes, ReactNode, Ref } from "react";
 
 const VARIANT_CLASSES = {
   primary:
-    "bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-indigo-300 shadow-xs",
+    "bg-accent text-white hover:bg-accent-hover active:bg-accent-hover border border-transparent disabled:bg-border disabled:text-ink-muted",
   secondary:
-    "bg-slate-800 text-slate-100 hover:bg-slate-700 border border-slate-700 disabled:opacity-50",
+    "bg-surface text-ink hover:bg-surface-hover active:bg-canvas border border-border hover:border-border-strong disabled:opacity-50",
   ghost:
-    "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40",
+    "bg-transparent text-ink-secondary hover:bg-surface-hover hover:text-ink active:bg-canvas border border-transparent disabled:opacity-45",
   danger:
-    "bg-rose-600 text-white hover:bg-rose-500 disabled:bg-rose-300 shadow-xs",
+    "bg-danger text-white hover:bg-danger-hover active:bg-danger-hover border border-transparent disabled:opacity-50",
+  dangerGhost:
+    "bg-transparent text-danger hover:bg-danger-soft active:bg-danger-soft border border-transparent hover:border-danger-border disabled:opacity-45",
 } as const;
 
 const SIZE_CLASSES = {
-  sm: "px-2.5 py-1.5 text-xs",
-  md: "px-4 py-2 text-sm",
+  sm: "min-h-9 px-3 py-1.5 text-xs sm:min-h-8",
+  md: "min-h-11 px-4 py-2 text-sm sm:min-h-10",
+  icon: "h-10 w-10 p-0 sm:h-9 sm:w-9",
 } as const;
 
 export type ButtonVariant = keyof typeof VARIANT_CLASSES;
 export type ButtonSize = keyof typeof SIZE_CLASSES;
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>;
   variant?: ButtonVariant;
   size?: ButtonSize;
   children: ReactNode;
 }
 
 export function Button({
+  ref,
   variant = "primary",
   size = "md",
   className = "",
@@ -35,8 +40,9 @@ export function Button({
 }: ButtonProps) {
   return (
     <button
+      ref={ref}
       type={type}
-      className={`inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg font-medium transition-colors focus:ring-2 focus:ring-indigo-500 focus:ring-offset-1 focus:outline-none disabled:cursor-not-allowed ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors duration-150 ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`}
       {...rest}
     >
       {children}
