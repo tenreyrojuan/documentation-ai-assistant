@@ -34,6 +34,7 @@ from app.presentation.api.v1.schemas.chat import (
     TokenSseEvent,
 )
 from app.presentation.dependencies import (
+    get_chat_rate_limiter,
     get_create_chat_session_use_case,
     get_current_user,
     get_delete_chat_session_use_case,
@@ -41,6 +42,7 @@ from app.presentation.dependencies import (
     get_list_chat_sessions_use_case,
     get_stream_rag_answer_use_case,
 )
+from app.presentation.rate_limit import SlidingWindowRateLimiter
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -118,7 +120,9 @@ async def stream_chat_message(
     body: SendChatMessageRequest,
     current_user: Annotated[User, Depends(get_current_user)],
     use_case: Annotated[StreamRagAnswerUseCase, Depends(get_stream_rag_answer_use_case)],
+    chat_rate_limiter: Annotated[SlidingWindowRateLimiter, Depends(get_chat_rate_limiter)],
 ) -> StreamingResponse:
+    chat_rate_limiter.check(f"chat:{current_user.id}")
     domain_stream = await use_case.prepare_stream(
         session_id=session_id,
         user_id=current_user.id,

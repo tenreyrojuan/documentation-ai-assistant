@@ -11,6 +11,7 @@ from app.application.use_cases.documents import (
     UploadDocumentUseCase,
 )
 from app.domain.entities.user import User
+from app.infrastructure.config.settings import Settings
 from app.presentation.api.v1.schemas.documents import (
     DocumentListResponse,
     DocumentMarkdownResponse,
@@ -19,6 +20,7 @@ from app.presentation.api.v1.schemas.documents import (
 )
 from app.presentation.dependencies import (
     BackgroundIngestionRunner,
+    get_app_settings,
     get_background_ingestion_runner,
     get_current_user,
     get_delete_document_use_case,
@@ -26,7 +28,9 @@ from app.presentation.dependencies import (
     get_get_document_use_case,
     get_list_documents_use_case,
     get_upload_document_use_case,
+    get_upload_rate_limiter,
 )
+from app.presentation.rate_limit import SlidingWindowRateLimiter
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -37,23 +41,39 @@ async def upload_document(
     file: Annotated[UploadFile, File(...)],
     current_user: Annotated[User, Depends(get_current_user)],
     upload_use_case: Annotated[UploadDocumentUseCase, Depends(get_upload_document_use_case)],
+    get_document_use_case: Annotated[GetDocumentUseCase, Depends(get_get_document_use_case)],
     ingestion_runner: Annotated[
         BackgroundIngestionRunner, Depends(get_background_ingestion_runner)
     ],
+    upload_rate_limiter: Annotated[SlidingWindowRateLimiter, Depends(get_upload_rate_limiter)],
+    settings: Annotated[Settings, Depends(get_app_settings)],
 ) -> DocumentResponse:
+    upload_rate_limiter.check(f"upload:{current_user.id}")
     job = await upload_use_case.execute(
         user_id=current_user.id,
         filename=file.filename,
         content_type=file.content_type,
         stream=file,
     )
-    background_tasks.add_task(
-        ingestion_runner,
+    if settings.run_ingestion_in_background:
+        background_tasks.add_task(
+            ingestion_runner,
+            job.document.id,
+            job.document.filename,
+            job.temp_file_path,
+        )
+        return DocumentResponse.model_validate(job.document)
+
+    await ingestion_runner(
         job.document.id,
         job.document.filename,
         job.temp_file_path,
     )
-    return DocumentResponse.model_validate(job.document)
+    refreshed = await get_document_use_case.execute(
+        document_id=job.document.id,
+        user_id=current_user.id,
+    )
+    return DocumentResponse.model_validate(refreshed)
 
 
 @router.get("", response_model=DocumentListResponse)

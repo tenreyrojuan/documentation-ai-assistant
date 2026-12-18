@@ -11,6 +11,7 @@ from app.presentation.api.v1.schemas.auth import (
     UserResponse,
 )
 from app.presentation.dependencies import (
+    enforce_auth_rate_limit,
     get_current_user,
     get_login_user_use_case,
     get_register_user_use_case,
@@ -23,6 +24,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
     "/register",
     response_model=AuthTokenResponse,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(enforce_auth_rate_limit)],
 )
 async def register_user(
     body: RegisterRequest,
@@ -39,7 +41,11 @@ async def register_user(
     )
 
 
-@router.post("/login", response_model=AuthTokenResponse)
+@router.post(
+    "/login",
+    response_model=AuthTokenResponse,
+    dependencies=[Depends(enforce_auth_rate_limit)],
+)
 async def login_user(
     body: LoginRequest,
     use_case: Annotated[LoginUserUseCase, Depends(get_login_user_use_case)],

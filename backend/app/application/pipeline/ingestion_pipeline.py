@@ -21,13 +21,14 @@ def build_ingestion_pipeline(
     embedding_batch_size: int = 32,
     expected_dimensions: int = 768,
     embedding_batch_delay_seconds: float = 0.0,
+    max_chunks_per_document: int = 400,
 ) -> IngestionPipeline:
     return IngestionPipeline(
         filters=[
             PdfToMarkdownFilter(converter=converter),
             MarkdownCleaningFilter(),
             MarkdownPersistenceFilter(repository=repository),
-            ChunkingFilter(chunker=chunker),
+            ChunkingFilter(chunker=chunker, max_chunks=max_chunks_per_document),
             EmbeddingFilter(
                 embedding_provider=embedding_provider,
                 batch_size=embedding_batch_size,

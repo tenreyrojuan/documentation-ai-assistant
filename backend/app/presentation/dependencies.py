@@ -57,6 +57,7 @@ from app.infrastructure.database.session import DatabaseSessionManager
 from app.infrastructure.pdf.pymupdf_markdown_converter import PyMuPdfMarkdownConverter
 from app.infrastructure.security.jwt_service import JwtTokenService
 from app.infrastructure.security.password_hasher import ScryptPasswordHasher
+from app.presentation.rate_limit import SlidingWindowRateLimiter, extract_client_ip
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -174,8 +175,25 @@ def get_vector_search_port(
     return PostgresVectorSearchRepository(session=session)
 
 
-def get_pdf_markdown_converter() -> PdfMarkdownConverter:
-    return PyMuPdfMarkdownConverter()
+def enforce_auth_rate_limit(request: Request) -> None:
+    limiter: SlidingWindowRateLimiter = request.app.state.auth_rate_limiter
+    limiter.check(f"auth:{extract_client_ip(request)}")
+
+
+def get_upload_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
+    limiter: SlidingWindowRateLimiter = request.app.state.upload_rate_limiter
+    return limiter
+
+
+def get_chat_rate_limiter(request: Request) -> SlidingWindowRateLimiter:
+    limiter: SlidingWindowRateLimiter = request.app.state.chat_rate_limiter
+    return limiter
+
+
+def get_pdf_markdown_converter(
+    settings: Annotated[Settings, Depends(get_app_settings)],
+) -> PdfMarkdownConverter:
+    return PyMuPdfMarkdownConverter(max_pages=settings.max_pdf_pages)
 
 
 def get_text_chunker(
@@ -207,6 +225,7 @@ def get_upload_document_use_case(
         repository=repository,
         temp_upload_dir=settings.temp_upload_dir,
         max_upload_size_bytes=settings.max_upload_size_bytes,
+        max_documents_per_user=settings.max_documents_per_user,
     )
 
 
@@ -252,6 +271,7 @@ def get_background_ingestion_runner(
                 embedding_batch_size=settings.embedding_batch_size,
                 expected_dimensions=settings.embedding_dimensions,
                 embedding_batch_delay_seconds=settings.embedding_batch_delay_seconds,
+                max_chunks_per_document=settings.max_chunks_per_document,
             )
             use_case = RunIngestionPipelineUseCase(
                 repository=bg_repository,

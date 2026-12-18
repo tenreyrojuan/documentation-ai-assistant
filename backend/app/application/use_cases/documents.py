@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import logging
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,6 +11,7 @@ from uuid import UUID, uuid4
 from app.application.pipeline.base import IngestionPayload, IngestionPipeline
 from app.domain.entities.document import Document, DocumentMarkdown, DocumentStatus
 from app.domain.exceptions import (
+    DocumentLimitReachedError,
     DocumentNotFoundError,
     DomainError,
     DuplicateDocumentError,
@@ -22,6 +24,16 @@ logger = logging.getLogger(__name__)
 
 _PDF_MAGIC_HEADER = b"%PDF-"
 _READ_CHUNK_BYTES = 65_536
+_MAX_FILENAME_CHARS = 180
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _sanitize_filename(raw_filename: str) -> str:
+    safe_name = _CONTROL_CHARS_RE.sub("", Path(raw_filename).name)
+    if len(safe_name) > _MAX_FILENAME_CHARS:
+        stem = safe_name[: _MAX_FILENAME_CHARS - 4]
+        safe_name = f"{stem}.pdf"
+    return safe_name or "document.pdf"
 
 
 class AsyncByteStream(Protocol):
@@ -52,11 +64,13 @@ class UploadDocumentUseCase:
         self,
         repository: DocumentRepository,
         temp_upload_dir: Path,
-        max_upload_size_bytes: int = 20_971_520,
+        max_upload_size_bytes: int = 4_500_000,
+        max_documents_per_user: int = 10,
     ) -> None:
         self._repository = repository
         self._temp_upload_dir = temp_upload_dir
         self._max_upload_size_bytes = max_upload_size_bytes
+        self._max_documents_per_user = max_documents_per_user
 
     async def execute(
         self,
@@ -79,13 +93,20 @@ class UploadDocumentUseCase:
             if not chunk:
                 break
             if len(buffer) + len(chunk) > self._max_upload_size_bytes:
-                max_mb = self._max_upload_size_bytes // (1024 * 1024)
-                raise FileTooLargeError(f"Uploaded file exceeds maximum size of {max_mb} MB.")
+                max_mb = self._max_upload_size_bytes / 1_000_000
+                formatted_mb = f"{max_mb:.1f}".rstrip("0").rstrip(".")
+                raise FileTooLargeError(f"Uploaded file exceeds maximum size of {formatted_mb} MB.")
             buffer.extend(chunk)
             hasher.update(chunk)
 
         if len(buffer) < len(_PDF_MAGIC_HEADER) or bytes(buffer[:5]) != _PDF_MAGIC_HEADER:
             raise InvalidPdfError("Uploaded file is empty or lacks a valid PDF header.")
+
+        existing_documents = await self._repository.list_all(user_id=user_id)
+        if len(existing_documents) >= self._max_documents_per_user:
+            raise DocumentLimitReachedError(
+                f"Maximum limit of {self._max_documents_per_user} documents per account reached."
+            )
 
         file_hash = hasher.hexdigest()
         existing = await self._repository.find_active_by_hash(user_id=user_id, file_hash=file_hash)
@@ -103,7 +124,7 @@ class UploadDocumentUseCase:
             document = Document(
                 id=document_id,
                 user_id=user_id,
-                filename=Path(filename).name,
+                filename=_sanitize_filename(filename),
                 file_hash=file_hash,
                 mime_type="application/pdf",
                 file_size_bytes=len(buffer),

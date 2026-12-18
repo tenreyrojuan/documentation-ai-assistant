@@ -18,11 +18,15 @@ def _resolve_page_number(raw_chunk: dict[str, Any], fallback_page_number: int) -
     return fallback_page_number
 
 
-def _convert_pages_sync(file_path: Path) -> list[PageMarkdown]:
+def _convert_pages_sync(file_path: Path, max_pages: int) -> list[PageMarkdown]:
     try:
         with fitz.open(file_path) as pdf_document:
             if pdf_document.is_encrypted:
                 raise InvalidPdfError("Encrypted or password-protected PDFs are not supported.")
+            if pdf_document.page_count > max_pages:
+                raise InvalidPdfError(
+                    f"PDF exceeds the maximum supported length of {max_pages} pages."
+                )
             raw_chunks = pymupdf4llm.to_markdown(
                 pdf_document,
                 page_chunks=True,
@@ -50,5 +54,8 @@ def _convert_pages_sync(file_path: Path) -> list[PageMarkdown]:
 class PyMuPdfMarkdownConverter:
     """Converts a PDF into page-indexed Markdown using pymupdf4llm inside a worker thread."""
 
+    def __init__(self, max_pages: int = 200) -> None:
+        self._max_pages = max_pages
+
     async def convert_pages(self, file_path: Path) -> list[PageMarkdown]:
-        return await asyncio.to_thread(_convert_pages_sync, file_path)
+        return await asyncio.to_thread(_convert_pages_sync, file_path, self._max_pages)
