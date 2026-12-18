@@ -9,6 +9,13 @@ from app.infrastructure.logging import request_id_var
 
 logger = logging.getLogger(__name__)
 
+_SECURITY_HEADERS: tuple[tuple[str, str], ...] = (
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "strict-origin-when-cross-origin"),
+    ("Permissions-Policy", "camera=(), microphone=(), geolocation=()"),
+)
+
 
 async def request_observability_middleware(
     request: Request,
@@ -36,6 +43,11 @@ async def request_observability_middleware(
     else:
         duration_ms = round((time.perf_counter() - started_at) * 1000, 1)
         response.headers["X-Request-ID"] = request_id
+        for header_name, header_value in _SECURITY_HEADERS:
+            response.headers.setdefault(header_name, header_value)
+        if request.url.path.startswith("/api/v1/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+
         log_extra = {
             "request_id": request_id,
             "method": request.method,

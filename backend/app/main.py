@@ -14,6 +14,7 @@ from app.presentation.api.v1.routers.health import router as health_router
 from app.presentation.dependencies import get_settings
 from app.presentation.error_handlers import register_exception_handlers
 from app.presentation.middleware import request_observability_middleware
+from app.presentation.rate_limit import SlidingWindowRateLimiter
 
 
 @asynccontextmanager
@@ -32,19 +33,35 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     resolved_settings = settings if settings is not None else get_settings()
     configure_logging(resolved_settings.log_level)
 
+    is_production = resolved_settings.environment == "production"
     app = FastAPI(
-        title="Internal Documentation RAG Assistant API",
-        version="0.2.0",
+        title="Internal Documentation Assistant API",
+        version="0.3.0",
         lifespan=lifespan,
+        docs_url=None if is_production else "/docs",
+        redoc_url=None if is_production else "/redoc",
+        openapi_url=None if is_production else "/openapi.json",
     )
     app.state.settings = resolved_settings
+    app.state.auth_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.rate_limit_auth_per_minute,
+        window_seconds=60,
+    )
+    app.state.upload_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.rate_limit_upload_per_10min,
+        window_seconds=600,
+    )
+    app.state.chat_rate_limiter = SlidingWindowRateLimiter(
+        max_requests=resolved_settings.rate_limit_chat_per_minute,
+        window_seconds=60,
+    )
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved_settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
     )
 
     app.middleware("http")(request_observability_middleware)

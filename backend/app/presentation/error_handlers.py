@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app.domain.exceptions import (
     AiProviderError,
     ChatSessionNotFoundError,
+    DocumentLimitReachedError,
     DocumentNotFoundError,
     DomainError,
     DuplicateDocumentError,
@@ -15,6 +16,7 @@ from app.domain.exceptions import (
     FileTooLargeError,
     InvalidCredentialsError,
     InvalidPdfError,
+    RateLimitExceededError,
     UnauthorizedError,
 )
 from app.presentation.api.v1.schemas.common import ApiErrorResponse
@@ -29,8 +31,10 @@ DOMAIN_STATUS_MAP: dict[type[DomainError], int] = {
     DocumentNotFoundError: status.HTTP_404_NOT_FOUND,
     ChatSessionNotFoundError: status.HTTP_404_NOT_FOUND,
     DuplicateDocumentError: status.HTTP_409_CONFLICT,
+    DocumentLimitReachedError: status.HTTP_409_CONFLICT,
     EmailAlreadyRegisteredError: status.HTTP_409_CONFLICT,
     FileTooLargeError: status.HTTP_413_CONTENT_TOO_LARGE,
+    RateLimitExceededError: status.HTTP_429_TOO_MANY_REQUESTS,
     AiProviderError: status.HTTP_502_BAD_GATEWAY,
 }
 
@@ -49,8 +53,15 @@ def register_exception_handlers(app: FastAPI) -> None:
                 "path": request.url.path,
             },
         )
+        headers: dict[str, str] = {}
+        if isinstance(exc, RateLimitExceededError):
+            headers["Retry-After"] = str(exc.retry_after_seconds)
         payload = ApiErrorResponse(code=exc.code, detail=exc.detail)
-        return JSONResponse(status_code=http_status, content=payload.model_dump())
+        return JSONResponse(
+            status_code=http_status,
+            content=payload.model_dump(),
+            headers=headers,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(

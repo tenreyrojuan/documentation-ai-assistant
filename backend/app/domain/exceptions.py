@@ -22,6 +22,10 @@ class DuplicateDocumentError(DomainError):
     code = "DOCUMENT_ALREADY_EXISTS"
 
 
+class DocumentLimitReachedError(DomainError):
+    code = "DOCUMENT_LIMIT_REACHED"
+
+
 class DocumentNotFoundError(DomainError):
     code = "DOCUMENT_NOT_FOUND"
 
@@ -44,6 +48,14 @@ class InvalidCredentialsError(DomainError):
 
 class UnauthorizedError(DomainError):
     code = "UNAUTHORIZED"
+
+
+class RateLimitExceededError(DomainError):
+    code = "RATE_LIMIT_EXCEEDED"
+
+    def __init__(self, detail: str, retry_after_seconds: int = 60) -> None:
+        super().__init__(detail)
+        self.retry_after_seconds = retry_after_seconds
 
 
 class AiProviderError(DomainError):
